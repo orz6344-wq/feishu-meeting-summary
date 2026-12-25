@@ -135,6 +135,23 @@ lark-cli docs +create --title "<标题>" --content '@./_feishu_import.md' --doc-
 - 修订用 `+update --command overwrite`（自己刚创建的文档、无他人改动时才安全）；局部改动用 `str_replace` 或 `block_replace`。
 - 用完后删掉临时导入文件。
 
+### 7.1 必须核验实际可访问链接（这个坑踩过两次）
+
+`--parent-position my_library` 创建出来的文档，**在这个用户的环境里会挂到 wiki 节点下**。`docs +create` 返回的是 `/docx/<obj_token>`，**这个链接打不开，会提示「文档不存在」**。必须换成 wiki 节点链接再交付。
+
+```powershell
+# PowerShell 里 JSON 含引号会被剥掉，写文件再用 @file 传参
+$p = "$env:TEMP\wiki_params.json"
+[System.IO.File]::WriteAllText($p, '{"token":"<create 返回的 document_id>","obj_type":"docx"}', [System.Text.UTF8Encoding]::new($false))
+lark-cli api GET "/open-apis/wiki/v2/spaces/get_node" --params "@$p" --as user
+```
+
+- 返回里有 `node_token` → 真实链接是 `https://<tenant>.feishu.cn/wiki/<node_token>`
+- 返回报错或没有节点 → 才用 `/docx/<document_id>`
+- 核验后用 wiki token 再 fetch 一次，确认内容和结构都读得到，再把链接发给用户
+
+`drive +search` 也能看到真实 URL（`entity_type: WIKI` + `wiki/` 链接），但**刚创建的文档索引有延迟**，实测搜不到，不能作为唯一依据；get_node 是实时的。
+
 ## 第八步：自查（交付前必做）
 
 ```powershell
@@ -147,6 +164,7 @@ lark-cli docs +fetch --doc "<doc_id>" --scope outline --doc-format markdown --as
 
 逐项确认：
 
+- 交付给用户的链接是**实际可打开的那一条**（wiki 节点已核验，不是 create 返回的 docx 路径）。
 - 大纲章数与本地稿一致，没有丢章。
 - 表格竖线数对得上（每张表的列数累加），说明表格没被降级成纯文本。
 - 校正过的错字全局搜索确认为 0（脚注里的对照除外）。
